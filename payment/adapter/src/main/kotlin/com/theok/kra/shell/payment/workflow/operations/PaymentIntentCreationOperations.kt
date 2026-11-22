@@ -11,9 +11,11 @@ import com.theok.kra.core.payment.domain.intentCreated
 import com.theok.kra.shell.payment.crypto.ClientSecretCipher
 import com.theok.kra.shell.payment.persistence.coordination.PaymentWorkflowPersister
 import com.theok.kra.shell.payment.persistence.coordination.PaymentWorkflowState
+import com.theok.kra.shell.payment.persistence.coordination.toPaymentLifecycleState
 import com.theok.kra.shell.payment.workflow.stripe.StripePaymentGateway
 import com.theok.kra.shell.payment.workflow.temporal.PaymentWorkflowControlState
 import com.theok.kra.shell.payment.workflow.temporal.toWorkflowControlState
+import java.time.Duration
 import java.util.UUID
 import org.springframework.context.annotation.Profile
 import org.springframework.stereotype.Component
@@ -29,54 +31,70 @@ class PaymentIntentCreationOperations(
     private val uncertainIntentRecovery: PaymentUncertainIntentRecoveryOperations,
 ) {
   suspend fun initialise(paymentId: UUID): PaymentWorkflowControlState {
-    val payment = requireNotNull(load(paymentId)) { "Payment $paymentId does not exist" }
-    if (payment.reconciliationRequired) return reconcile(payment)
-    if (payment.status.terminal || payment.checkoutExpired()) {
-      return payment.toWorkflowControlState()
+    val payment = loadRequiredPaymentState(paymentId)
+
+    return when {
+      payment.reconciliationRequired -> reconcileIntentCreation(payment)
+      payment.status.terminal || payment.checkoutExpired() -> payment.toWorkflowControlState()
+      payment.cancellationRequested ->
+          lifecycleReconciliationOperations.reconcileCancellation(paymentId)
+      else -> initialiseEligiblePayment(payment)
     }
-    if (payment.cancellationRequested) {
-      return lifecycleReconciliationOperations.reconcileCancellation(paymentId)
+  }
+
+  private suspend fun initialiseEligiblePayment(
+      payment: PaymentWorkflowState,
+  ): PaymentWorkflowControlState {
+    if (payment.intentId == null) {
+      claimCreation(payment.paymentId)?.let { operation ->
+        createStripeIntent(payment.paymentId, operation)
+      }
     }
 
-    if (payment.intentId == null) {
-      val operation = claimCreation(paymentId)
-      if (operation == null) {
-        val current = requireNotNull(load(paymentId))
-        return if (current.cancellationRequested || current.checkoutExpired()) {
-          lifecycleReconciliationOperations.reconcileCancellation(paymentId)
-        } else {
-          current.toWorkflowControlState()
-        }
-      }
-      val intent =
-          try {
-            stripePaymentGateway.create(
-                PaymentIntentCreateParams.builder()
-                    .setAmount(operation.amountMinor)
-                    .setCurrency(operation.currency.lowercase())
-                    .setCaptureMethod(PaymentIntentCreateParams.CaptureMethod.AUTOMATIC)
-                    .addAllowedPaymentMethodType(
-                        PaymentIntentCreateParams.AllowedPaymentMethodType.CARD,
-                    )
-                    .putMetadata("kra_payment_id", paymentId.toString())
-                    .build(),
-                RequestOptions.builder().setIdempotencyKey(operation.idempotencyKey).build(),
-            )
-          } catch (failure: StripeException) {
-            workflowPersister.transaction {
-              markCreationUncertain(paymentId, "Stripe create failed before its outcome was known")
-            }
-            throw PaymentCreationRequiresReconciliation(paymentId, failure)
-          }
-      persistCreatedIntentAfterStripeCreate(paymentId, intent, operation)
-    }
-    val current = requireNotNull(load(paymentId))
+    return resolvePostInitialisationState(payment.paymentId)
+  }
+
+  private suspend fun resolvePostInitialisationState(
+      paymentId: UUID,
+  ): PaymentWorkflowControlState {
+    val current = loadRequiredPaymentState(paymentId)
     return if (current.cancellationRequested || current.checkoutExpired()) {
       lifecycleReconciliationOperations.reconcileCancellation(paymentId)
     } else {
       current.toWorkflowControlState()
     }
   }
+
+  private suspend fun createStripeIntent(paymentId: UUID, operation: CreationOperation) {
+    val intent =
+        try {
+          stripePaymentGateway.create(
+              createIntentParameters(paymentId, operation),
+              createRequestOptions(operation),
+          )
+        } catch (failure: StripeException) {
+          workflowPersister.transaction {
+            markCreationUncertain(paymentId, "Stripe create failed before its outcome was known")
+          }
+          throw PaymentCreationRequiresReconciliation(paymentId, failure)
+        }
+    persistCreatedIntentAfterStripeCreate(paymentId, intent, operation)
+  }
+
+  private fun createIntentParameters(
+      paymentId: UUID,
+      operation: CreationOperation,
+  ): PaymentIntentCreateParams =
+      PaymentIntentCreateParams.builder()
+          .setAmount(operation.amountMinor)
+          .setCurrency(operation.currency.lowercase())
+          .setCaptureMethod(PaymentIntentCreateParams.CaptureMethod.AUTOMATIC)
+          .addAllowedPaymentMethodType(PaymentIntentCreateParams.AllowedPaymentMethodType.CARD)
+          .putMetadata("kra_payment_id", paymentId.toString())
+          .build()
+
+  private fun createRequestOptions(operation: CreationOperation): RequestOptions =
+      RequestOptions.builder().setIdempotencyKey(operation.idempotencyKey).build()
 
   private suspend fun claimCreation(paymentId: UUID): CreationOperation? =
       when (
@@ -86,11 +104,11 @@ class PaymentIntentCreationOperations(
                   "Payment $paymentId does not exist"
                 }
             when {
-              claim.intentId != null -> CreationClaimResult.IntentAlreadyCreated
-              claim.status != PaymentStatus.REQUESTED ||
-                  claim.cancellationRequested ||
-                  claim.checkoutExpired() -> CreationClaimResult.NoLongerEligible
-              claim.requiresReconciliation() -> {
+              !claim
+                  .toPaymentLifecycleState()
+                  .permitsProviderIntentCreation(claim.checkoutExpired()) ->
+                  CreationClaimResult.NoLongerEligible
+              claim.requiresStripeCreationReconciliation() -> {
                 markCreationUncertain(paymentId, "Stripe creation outcome requires reconciliation")
                 CreationClaimResult.ReconciliationRequired
               }
@@ -122,21 +140,26 @@ class PaymentIntentCreationOperations(
             }
           }
       ) {
-        CreationClaimResult.IntentAlreadyCreated -> null
         CreationClaimResult.NoLongerEligible -> null
         CreationClaimResult.ReconciliationRequired ->
             throw PaymentCreationRequiresReconciliation(paymentId)
         is CreationClaimResult.Operation -> result.operation
       }
 
-  private suspend fun load(paymentId: UUID): PaymentWorkflowState? = workflowPersister.transaction {
-    load(paymentId)
-  }
+  private suspend fun loadPaymentState(paymentId: UUID): PaymentWorkflowState? =
+      workflowPersister.transaction {
+        load(paymentId)
+      }
 
-  suspend fun reconcile(paymentId: UUID): PaymentWorkflowControlState =
-      reconcile(requireNotNull(load(paymentId)) { "Payment $paymentId does not exist" })
+  private suspend fun loadRequiredPaymentState(paymentId: UUID): PaymentWorkflowState =
+      requireNotNull(loadPaymentState(paymentId)) { "Payment $paymentId does not exist" }
 
-  private suspend fun reconcile(payment: PaymentWorkflowState): PaymentWorkflowControlState =
+  suspend fun reconcileIntentCreation(paymentId: UUID): PaymentWorkflowControlState =
+      reconcileIntentCreation(loadRequiredPaymentState(paymentId))
+
+  private suspend fun reconcileIntentCreation(
+      payment: PaymentWorkflowState,
+  ): PaymentWorkflowControlState =
       when {
         payment.mayRecoverUncertainProviderIntent() ->
             reconcileUncertainIntentFromDurableWebhook(payment.paymentId)
@@ -145,18 +168,18 @@ class PaymentIntentCreationOperations(
         payment.cancellationRequested ->
             lifecycleReconciliationOperations.reconcileCancellation(payment.paymentId)
         !payment.reconciliationRequired -> payment.toWorkflowControlState()
-        else -> refreshReconciliation(payment.paymentId)
+        else -> refreshIntentStatus(payment.paymentId)
       }
 
   private suspend fun reconcileUncertainIntentFromDurableWebhook(
       paymentId: UUID,
   ): PaymentWorkflowControlState {
     val recovered = uncertainIntentRecovery.recoverFromDurableWebhook(paymentId)
-    val refreshed = refreshReconciliation(paymentId, recovered?.stripeEventId)
-    val reconciled =
+    val refreshed = refreshIntentStatus(paymentId, recovered?.stripeEventId)
+    val reconciledState =
         if (refreshed.complete) refreshed
         else lifecycleReconciliationOperations.reconcileCancellation(paymentId)
-    if (recovered != null && !reconciled.reconciliationRequired) {
+    if (recovered != null && !reconciledState.reconciliationRequired) {
       workflowPersister.transaction {
         markWebhookStripeEventApplied(
             recovered.stripeEventId,
@@ -167,7 +190,7 @@ class PaymentIntentCreationOperations(
         )
       }
     }
-    return reconciled
+    return reconciledState
   }
 
   /**
@@ -175,7 +198,7 @@ class PaymentIntentCreationOperations(
    * fact. If attachment succeeded but the first refresh failed, a later timer reconciliation finds
    * the still-unapplied event for the now-known intent and acknowledges it atomically.
    */
-  private suspend fun refreshReconciliation(
+  private suspend fun refreshIntentStatus(
       paymentId: UUID,
       recoveredStripeEventId: String? = null,
   ): PaymentWorkflowControlState {
@@ -204,7 +227,7 @@ class PaymentIntentCreationOperations(
   ) {
     val persisted =
         try {
-          val payment = requireNotNull(load(paymentId)) { "Payment $paymentId does not exist" }
+          val payment = loadRequiredPaymentState(paymentId)
           val intentId = intent.requireCreatedIntentId(payment)
           val envelope =
               clientSecretCipher.encrypt(paymentId.toString(), requireNotNull(intent.clientSecret))
@@ -222,7 +245,7 @@ class PaymentIntentCreationOperations(
           throw PaymentCreationRequiresReconciliation(paymentId, failure)
         }
     if (!persisted) {
-      val current = requireNotNull(load(paymentId)) { "Payment $paymentId does not exist" }
+      val current = loadRequiredPaymentState(paymentId)
       when {
         current.intentId == intent.id -> Unit
         current.intentId != null ->
@@ -253,17 +276,14 @@ class PaymentIntentCreationOperations(
     }
   }
 
-  private fun PaymentWorkflowState.requiresReconciliation(): Boolean =
+  private fun PaymentWorkflowState.requiresStripeCreationReconciliation(): Boolean =
       intentCreationState == IntentCreationState.UNCERTAIN ||
           (intentCreationState == IntentCreationState.ATTEMPTING &&
-              creationAttemptedAt != null &&
               creationAttemptedAt
-                  .toInstant()
-                  .isBefore(
-                      databaseNow.minusSeconds(
-                          CREATION_IDEMPOTENCY_WINDOW_HOURS * SECONDS_PER_HOUR,
-                      ),
-                  ))
+                  ?.toInstant()
+                  ?.isBefore(
+                      databaseNow.minus(STRIPE_IDEMPOTENCY_WINDOW),
+                  ) == true)
 
   private fun intentCreatedStatusChange(status: PaymentStatus): PaymentStatusChange =
       status.intentCreated()
@@ -277,8 +297,6 @@ class PaymentIntentCreationOperations(
   )
 
   private sealed interface CreationClaimResult {
-    data object IntentAlreadyCreated : CreationClaimResult
-
     data object NoLongerEligible : CreationClaimResult
 
     data object ReconciliationRequired : CreationClaimResult
@@ -287,7 +305,6 @@ class PaymentIntentCreationOperations(
   }
 
   private companion object {
-    const val CREATION_IDEMPOTENCY_WINDOW_HOURS = 23L
-    const val SECONDS_PER_HOUR = 60L * 60L
+    val STRIPE_IDEMPOTENCY_WINDOW: Duration = Duration.ofHours(23)
   }
 }

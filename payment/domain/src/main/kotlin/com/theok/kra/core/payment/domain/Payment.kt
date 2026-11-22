@@ -118,6 +118,13 @@ data class PaymentLifecycleState(
     val cancellationRequested: Boolean,
     val cancellationOrigin: TerminalReason?,
 ) {
+  /** A provider-intent request is permitted only for an active, uncancelled payment. */
+  fun permitsProviderIntentCreation(checkoutExpired: Boolean): Boolean =
+      status == PaymentStatus.REQUESTED &&
+          !providerIntentRecorded &&
+          !cancellationRequested &&
+          !checkoutExpired
+
   fun cancelWithoutProviderIntent(): PaymentStatusChange {
     check(status == PaymentStatus.REQUESTED) {
       "Only requested payments may be cancelled without a provider intent"

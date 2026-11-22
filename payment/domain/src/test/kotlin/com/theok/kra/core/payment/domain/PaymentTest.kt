@@ -184,6 +184,28 @@ class PaymentTest {
   }
 
   @Test
+  fun `lifecycle state owns provider intent creation eligibility`() {
+    val eligible =
+        PaymentLifecycleState(
+            status = PaymentStatus.REQUESTED,
+            intentCreationState = IntentCreationState.NOT_STARTED,
+            providerIntentRecorded = false,
+            cancellationRequested = false,
+            cancellationOrigin = null,
+        )
+
+    assertTrue(eligible.permitsProviderIntentCreation(checkoutExpired = false))
+    assertFalse(eligible.permitsProviderIntentCreation(checkoutExpired = true))
+    assertFalse(
+        eligible
+            .copy(status = PaymentStatus.AWAITING_CUSTOMER)
+            .permitsProviderIntentCreation(false),
+    )
+    assertFalse(eligible.copy(providerIntentRecorded = true).permitsProviderIntentCreation(false))
+    assertFalse(eligible.copy(cancellationRequested = true).permitsProviderIntentCreation(false))
+  }
+
+  @Test
   fun `cancellation state resolves only determinate outcomes after a local claim`() {
     val state =
         PaymentLifecycleState(

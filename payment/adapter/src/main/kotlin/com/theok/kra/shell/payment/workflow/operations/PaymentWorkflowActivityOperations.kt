@@ -79,7 +79,8 @@ constructor(
 
   suspend fun reconcile(paymentRequestId: UUID): PaymentWorkflowControlState {
     val paymentId = workflowPersister.transaction { loadByRequestId(paymentRequestId)?.paymentId }
-    return if (paymentId == null) initialise(paymentRequestId) else creation.reconcile(paymentId)
+    return if (paymentId == null) initialise(paymentRequestId)
+    else creation.reconcileIntentCreation(paymentId)
   }
 
   /** Resolves a unified Temporal wake-up from the durable consumer receipt. */
