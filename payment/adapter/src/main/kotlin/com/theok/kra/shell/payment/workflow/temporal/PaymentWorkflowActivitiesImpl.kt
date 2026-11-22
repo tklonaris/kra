@@ -75,17 +75,21 @@ class PaymentWorkflowActivitiesImpl(
           TerminalPaymentOutcomeInconsistency.FAILURE_TYPE,
           failure,
       )
-    } catch (failure: PaymentProviderStatePersistenceFailure) {
-      if (Activity.getExecutionContext().info.attempt < maximumAttempts) throw failure
-      awaitDurableReconciliation(paymentRequestId, failure)
-    } catch (failure: RetryablePaymentTransitionConflict) {
-      if (Activity.getExecutionContext().info.attempt < maximumAttempts) throw failure
-      awaitDurableReconciliation(paymentRequestId, failure)
-    } catch (failure: StripeException) {
-      if (Activity.getExecutionContext().info.attempt < maximumAttempts) throw failure
-      awaitDurableReconciliation(paymentRequestId, failure)
+    } catch (failure: Exception) {
+      when (failure) {
+        is PaymentProviderStatePersistenceFailure,
+        is RetryablePaymentTransitionConflict,
+        is StripeException -> {
+          if (hasRemainingAttempts()) throw failure
+          awaitDurableReconciliation(paymentRequestId, failure)
+        }
+        else -> throw failure
+      }
     }
   }
+
+  private fun hasRemainingAttempts(): Boolean =
+      Activity.getExecutionContext().info.attempt < maximumAttempts
 
   /**
    * A provider call may already have succeeded when a local follow-up operation fails. Keep the

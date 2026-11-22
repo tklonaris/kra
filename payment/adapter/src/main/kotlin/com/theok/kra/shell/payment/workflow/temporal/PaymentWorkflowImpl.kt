@@ -16,20 +16,21 @@ class PaymentWorkflowImpl(
     activityMaximumAttempts: Int,
     private val reconciliationInterval: Duration = Duration.ofMinutes(2),
 ) : PaymentSagaWorkflow {
+  private val retryOptions =
+      RetryOptions.newBuilder()
+          .setInitialInterval(Duration.ofMinutes(1))
+          .setBackoffCoefficient(2.0)
+          .setMaximumInterval(Duration.ofMinutes(2))
+          .setMaximumAttempts(activityMaximumAttempts)
+          .build()
+
   private val activities =
       Workflow.newActivityStub(
           PaymentSagaActivities::class.java,
           ActivityOptions.newBuilder()
               .setStartToCloseTimeout(activityStartToCloseTimeout)
               .setScheduleToCloseTimeout(activityScheduleToCloseTimeout)
-              .setRetryOptions(
-                  RetryOptions.newBuilder()
-                      .setInitialInterval(Duration.ofMinutes(1))
-                      .setBackoffCoefficient(2.0)
-                      .setMaximumInterval(Duration.ofMinutes(2))
-                      .setMaximumAttempts(activityMaximumAttempts)
-                      .build(),
-              )
+              .setRetryOptions(retryOptions)
               .build(),
       )
   private val pendingEventIds = linkedSetOf<UUID>()
@@ -46,20 +47,18 @@ class PaymentWorkflowImpl(
         }
     continueAsNewIfHistoryIsLarge(paymentRequestId, state)
     while (!state.complete || pendingEventIds.isNotEmpty()) {
-      if (state.complete) {
-        state = requireNotNull(drain(paymentRequestId))
-        continue
-      }
       val wait =
           when {
             state.reconciliationRequired -> reconciliationInterval
             state.awaitingProcessingOutcome -> state.processingWait
             else -> state.checkoutWait
           }
-      if (Workflow.await(wait) { pendingEventIds.isNotEmpty() }) {
-        drain(paymentRequestId)?.let { state = it }
-      } else {
-        state =
+      val signalled =
+          pendingEventIds.isNotEmpty() || Workflow.await(wait) { pendingEventIds.isNotEmpty() }
+      state =
+          if (signalled) {
+            requireNotNull(drain(paymentRequestId))
+          } else {
             when {
               state.reconciliationRequired -> {
                 reconciliationCycleCount++
@@ -76,7 +75,7 @@ class PaymentWorkflowImpl(
                     activities.expire(paymentRequestId)
                   }
             }
-      }
+          }
       continueAsNewIfHistoryIsLarge(paymentRequestId, state)
     }
   }

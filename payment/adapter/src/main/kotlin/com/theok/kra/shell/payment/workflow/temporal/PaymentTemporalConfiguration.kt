@@ -31,17 +31,18 @@ class PaymentTemporalConfiguration {
       paymentTemporalService: WorkflowServiceStubs,
       @Value("\${temporal.namespace}") namespace: String,
       objectMapper: ObjectMapper,
-  ): WorkflowClient =
-      WorkflowClient.newInstance(
-          paymentTemporalService,
-          WorkflowClientOptions.newBuilder()
-              .setNamespace(namespace)
-              .setDataConverter(
-                  DefaultDataConverter.newDefaultInstance()
-                      .withPayloadConverterOverrides(JacksonJsonPayloadConverter(objectMapper)),
-              )
-              .build(),
-      )
+  ): WorkflowClient {
+    val dataConverter =
+        DefaultDataConverter.newDefaultInstance()
+            .withPayloadConverterOverrides(JacksonJsonPayloadConverter(objectMapper))
+    return WorkflowClient.newInstance(
+        paymentTemporalService,
+        WorkflowClientOptions.newBuilder()
+            .setNamespace(namespace)
+            .setDataConverter(dataConverter)
+            .build(),
+    )
+  }
 
   @Bean(initMethod = "start", destroyMethod = "shutdown")
   fun paymentWorkerFactory(
