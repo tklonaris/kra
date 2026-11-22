@@ -1,6 +1,6 @@
 # Kotlin Reference Architecture
 
-An executable Kotlin reference architecture for Functional Core, Imperative Shell (FCIS), Command Query Separation (CQS), PostgreSQL correctness, and event-driven processing. Voucher redemption and the Stripe-backed payment workflow demonstrate complementary business slices.
+An executable Kotlin reference architecture for building reliable distributed processing with Functional Core, Imperative Shell (FCIS), Command Query Separation (CQS), PostgreSQL correctness, and event-driven processing. It focuses on horizontally scalable, stateless request handling; transactional correctness at durable boundaries; and recovery from partial failures without treating messages or in-memory workflow state as authority. Voucher redemption and the Stripe-backed payment workflow demonstrate complementary business slices.
 
 ## Start here
 
@@ -63,6 +63,7 @@ flowchart LR
     end
 
     subgraph Pg[PostgreSQL: authoritative]
+        PaymentRequest[(payment_request<br/>terms, deadlines, cancellation, saga state)]
         Payment[(payment)]
         ProviderEvents[(provider events)]
         Outbox[(payment outbox)]
@@ -72,18 +73,20 @@ flowchart LR
     Exchange{{kra.payment.events}}
 
     Client -->|create or cancel| Http --> Commands
-    Commands -->|same transaction| Payment
+    Commands -->|same transaction| PaymentRequest
+    PaymentRequest -->|optional realised payment| Payment
     Commands -->|same transaction| Outbox
     Stripe -->|signed webhook| Http --> Webhooks
     Webhooks -->|same transaction| ProviderEvents
     ProviderEvents -->|associated event hand-off| Outbox
     Outbox -->|committed WAL only| Debezium --> Exchange --> Consumer
     Consumer --> Workflow
-    Workflow -->|claim or settle| Payment
+    Workflow -->|read, claim, or settle| PaymentRequest
+    Workflow -->|create or settle lifecycle| Payment
     Workflow -->|create, retrieve, or cancel named intent| Stripe
 ```
 
-Payment state and verified provider events are the authority. Broker deliveries and Temporal signals
+PostgreSQL is authoritative for local payment state. Verified provider events are trusted inputs to guarded business-state transitions, while Stripe determines external payment outcomes. Broker deliveries and Temporal signals
 are wake-ups, not authority; durable commands and workflow activities apply guarded state changes.
 See the [payment workflow design](docs/design/payment-workflow.md) for the complete lifecycle and
 recovery policies.
@@ -144,6 +147,14 @@ Creation is an ordinary aggregate write. Redemption is deliberately different: i
 | Temporal request saga | One re-entrant, request-scoped workflow reloads authoritative PostgreSQL state after a Signal-With-Start wake-up and drives Stripe calls, deadlines, and reconciliation timers. | Provider uncertainty and transient timer failures remain recoverable without a separate reconciliation worker or a new broker delivery. |
 | PostgreSQL as the concurrency authority | Constraints and conditional updates, not application locks, decide idempotency and remaining capacity. | Safe concurrent redemption across many application instances connected to one primary writer. |
 | Executable architecture checks | ArchUnit, Testcontainers, and the HTTP-to-RabbitMQ smoke test prove the boundaries and flow. | The intended architecture is verified continuously rather than relying only on documentation. |
+
+## Scalability and distributed-systems design
+
+Application instances do not depend on local memory for authoritative business state. Kotlin coroutines and non-blocking I/O support efficient concurrent request handling and horizontal scaling. PostgreSQL remains the authority for durable business state: local transactions, constraints, row locking, and guarded updates provide consistency across instances. The transactional outbox and Debezium publish committed changes without a database/message dual write; RabbitMQ then supports asynchronous, at-least-once delivery, with consumers using durable idempotency state to tolerate retries and duplicates.
+
+Temporal provides durable orchestration, retries, timers, and reconciliation, but workflow memory is never authoritative: each execution re-reads durable PostgreSQL state. FCIS/CQS and explicit domain boundaries keep business rules isolated from infrastructure, supporting extension and possible future service decomposition. Partial failures are handled through durable state, idempotency, and reconciliation rather than distributed atomic commits.
+
+The current implementation is a modular Spring Boot application backed by a shared PostgreSQL primary writer. It does not implement sharding, multi-primary writes, or independently deployed domain services. Its scaling is therefore bounded by the capacity of PostgreSQL, RabbitMQ, and Temporal; this repository makes no benchmarked-throughput or proven-production-scalability claim.
 
 ## Persistence and transaction policy
 
