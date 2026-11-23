@@ -6,6 +6,23 @@ An executable Kotlin reference architecture for building reliable distributed pr
 
 The architecture section explains module ownership and the core/shell boundary. The feature-flow diagrams then show the two reference slices: concurrent voucher redemption and the re-entrant payment-request saga. Use [Local setup](#local-setup) to run the stack, and the design documents when you need the detailed correctness rules.
 
+## Quick start
+
+To launch the interactive local payment demo, copy the environment template, replace every
+`replace-me` value, and start the infrastructure and application:
+
+```powershell
+Copy-Item .env.example .env
+docker compose --env-file .env -f infrastructure/compose.yaml up -d
+./gradlew :app:bootRun
+```
+
+The default template enables the `payments,local` profiles and local `trusted-demo` API access.
+It still needs a Stripe test-mode API key, a `whsec_...` webhook secret, and a Base64-encoded
+32-byte payment encryption key. See [Local setup](#local-setup) for those values, OIDC setup, and
+the full verification sequence. Once started, check
+[`http://localhost:8080/actuator/health`](http://localhost:8080/actuator/health).
+
 ## Architecture
 
 - `com.theok.kra.core.foundation` defines framework-free entity, aggregate, and persistence contracts.
