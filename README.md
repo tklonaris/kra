@@ -262,9 +262,39 @@ OIDC is the payment profile's default. It requires
 endpoints require an authenticated JWT, while `/internal/payment-requests/**` additionally
 requires the `payments:retry` scope.
 
-RabbitMQ, its one-shot topology initializer, Debezium, Temporal, and Temporal UI start with PostgreSQL. Temporal is shared workflow infrastructure; the Stripe-backed payment feature is enabled separately through Spring's `payments` profile. `rabbitmq-init` idempotently declares the durable `kra.voucher.events` and `kra.payment.events` fanout exchanges before Debezium starts. One Debezium Server `3.7.1.Final` connector loads `infrastructure/debezium/application.properties`, reads both `kra.voucher_outbox` and `kra.payment_outbox` through the Liquibase-managed `kra_outbox_publication`, and routes their common `aggregate_type` to the matching exchange. Compose supplies credentials and deployment-specific names. The connector uses the Compose-network `postgres` service, `kra_cdc`, `pgoutput`, and a PostgreSQL JDBC offset store accessed through the dedicated `kra_cdc_state` role. Liquibase pre-creates the offset table and grants that role only `SELECT`, `INSERT`, `UPDATE`, and `DELETE`; the connector's `offset.storage.jdbc.table.ddl=SELECT 1` deliberately prevents it from attempting DDL with that least-privilege role. Until a fresh stack's first application start creates that table, Debezium remains running and retries its offset-store connection rather than restart-looping. Its automatic publication creation is disabled and its replication slot is retained on shutdown. PostgreSQL and RabbitMQ are pinned to patch releases.
+### Local event pipeline
 
-Debezium routes `VoucherRedeemed` and payment outbox events to their corresponding durable fanout exchanges as the existing JSON event payloads. Consumer services must declare durable queues and bind them before events are produced; this example provisions no product queues other than the payment workflow queue. The configured JSON header formatter emits AMQP header scalars as JSON values (for example, the `eventType` header is `"VoucherRedeemed"`); the body remains the unwrapped event JSON object. Delivery is at-least-once: a connector crash after RabbitMQ accepts an event and before its offset is committed can replay it, so consumers use the stable `eventId` for deduplication.
+Compose starts PostgreSQL, RabbitMQ, the one-shot RabbitMQ topology initializer, Debezium,
+Temporal, and Temporal UI. Temporal is shared workflow infrastructure; the Stripe-backed payment
+feature is enabled separately with Spring's `payments` profile. PostgreSQL and RabbitMQ use pinned
+patch releases.
+
+Before Debezium starts, `rabbitmq-init` idempotently declares the durable
+`kra.voucher.events` and `kra.payment.events` fanout exchanges. Debezium Server `3.7.1.Final`
+then loads `infrastructure/debezium/application.properties`, reads the `kra.voucher_outbox` and
+`kra.payment_outbox` tables through the Liquibase-managed `kra_outbox_publication`, and routes
+each record to its exchange using the shared `aggregate_type` value. Compose supplies the
+deployment-specific names and credentials.
+
+The connector reaches PostgreSQL through the Compose-network `postgres` service, using the
+`kra_cdc` role, `pgoutput`, and a PostgreSQL JDBC offset store. Liquibase creates the offset table
+and grants the dedicated `kra_cdc_state` role only `SELECT`, `INSERT`, `UPDATE`, and `DELETE`.
+`offset.storage.jdbc.table.ddl=SELECT 1` therefore prevents the connector from attempting DDL.
+On a fresh volume, Debezium waits and retries its offset-store connection until the application's
+first start creates that table; it does not restart-loop. It neither creates the publication
+automatically nor drops its replication slot on shutdown.
+
+### Event delivery semantics
+
+Debezium publishes `VoucherRedeemed` and payment outbox events to their corresponding durable
+fanout exchanges, preserving the existing JSON event payloads. Product consumers must declare and
+bind their own durable queues before events are produced; this example provisions only the payment
+workflow queue. The JSON header formatter emits AMQP header scalars as JSON values—for example,
+`eventType` is `"VoucherRedeemed"`—while the body remains the unwrapped event JSON object.
+
+Delivery is at-least-once. If the connector crashes after RabbitMQ accepts an event but before its
+offset commits, it can replay that event; consumers therefore use the stable `eventId` as their
+deduplication key.
 
 PostgreSQL retains WAL needed by an inactive logical replication slot. Monitor replication-slot lag and WAL disk usage, and remediate a stopped Debezium connector before retained WAL threatens database storage.
 
