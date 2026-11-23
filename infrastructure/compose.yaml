@@ -112,6 +112,8 @@ services:
       # PostgreSQL bootstrap owns creation of these least-privilege databases.
       SKIP_DB_CREATE: "true"
       DEFAULT_NAMESPACE: ${TEMPORAL_NAMESPACE:-kra}
+      # Applied only when auto-setup first creates the namespace.
+      DEFAULT_NAMESPACE_RETENTION: ${TEMPORAL_NAMESPACE_RETENTION:-24h}
     depends_on:
       postgres:
         condition: service_healthy
