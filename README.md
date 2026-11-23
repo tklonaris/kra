@@ -183,11 +183,25 @@ The Boot-managed R2DBC pool uses bounded acquire, creation, and validation timeo
 
 ## Local setup
 
-1. Copy `.env.example` to `.env` and replace all password placeholders. Gradle loads this file automatically for `:app:bootRun` and the database-generation tasks; PostgreSQL is provided only by the Docker Compose `postgres` service.
+1. Copy `.env.example` to `.env` and replace every `replace-me` value. Gradle loads this file automatically for `:app:bootRun` and the database-generation tasks; PostgreSQL is provided only by the Docker Compose `postgres` service. The supplied file starts the payment feature in its local `trusted-demo` access mode, so it activates both the `payments` and `local` Spring profiles.
 
    ```powershell
    Copy-Item .env.example .env
    ```
+
+   A payment-profile launch also requires a Stripe test-mode `STRIPE_API_KEY`, a non-empty
+   `whsec_...` `STRIPE_WEBHOOK_SECRET`, and `PAYMENTS_CLIENT_SECRET_ENCRYPTION_KEY` encoded as
+   exactly 32 random bytes. Generate the encryption key with:
+
+   ```powershell
+   $bytes = [byte[]]::new(32)
+   $random = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+   $random.GetBytes($bytes)
+   $random.Dispose()
+   [Convert]::ToBase64String($bytes)
+   ```
+
+   `stripe listen` prints the listener-specific webhook secret for a live local webhook test.
 2. Start the complete local stack. Compose configures `wal_level=logical` and sizes `max_replication_slots` / `max_wal_senders` from `KRA_POSTGRES_MAX_REPLICATION_SLOTS` and `KRA_POSTGRES_MAX_WAL_SENDERS`; keep both values sufficient for the shared Debezium connector.
 
    ```powershell
@@ -206,9 +220,30 @@ The Boot-managed R2DBC pool uses bounded acquire, creation, and validation timeo
 
 4. Run `./gradlew :platform-database:dbGenerateJooq`. This compatibility entry point verifies the generated jOOQ sources owned by both feature adapters.
 5. Run `./gradlew test`. PostgreSQL integration tests use Testcontainers and skip when Docker is unavailable.
-6. Run `./gradlew :app:bootRun`, then visit `/actuator/health`. The first application start applies the Liquibase migration before Debezium can publish events. Use the feature-specific manual smoke runners below when you need their optional profile or external integration.
+6. Run `./gradlew :app:bootRun`, then visit `http://localhost:8080/actuator/health`. The first application start applies the Liquibase migration before Debezium can publish events. Use the feature-specific manual smoke runners below when you need their optional profile or external integration.
 
 The app uses `KRA_DB_APP_USER` / `KRA_DB_APP_PASSWORD`; Liquibase and jOOQ generation use `KRA_DB_MIGRATOR_USER` / `KRA_DB_MIGRATOR_PASSWORD`. Both use the configured R2DBC/JDBC URLs. No credentials are committed.
+
+### Payment API access modes
+
+With the sample `.env`, `PAYMENTS_API_ACCESS_MODE=trusted-demo` assigns all customer payment
+requests to `PAYMENTS_TRUSTED_DEMO_OWNER_ID`. It is for local demonstrations only and requires
+the `local` or `test` Spring profile; it is not customer authentication.
+
+For an OIDC-protected payment API, set `PAYMENTS_API_ACCESS_MODE=oidc` and configure Spring
+Security's resource-server issuer, for example:
+
+```powershell
+$env:PAYMENTS_API_ACCESS_MODE = 'oidc'
+$env:SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI = 'https://issuer.example.com'
+./gradlew :app:bootRun
+```
+
+OIDC is the payment profile's default. It requires
+`spring.security.oauth2.resourceserver.jwt.issuer-uri` (or an application-provided
+`ReactiveJwtDecoder`); without either, the application correctly refuses to start. Customer
+endpoints require an authenticated JWT, while `/internal/payment-requests/**` additionally
+requires the `payments:retry` scope.
 
 RabbitMQ, its one-shot topology initializer, Debezium, Temporal, and Temporal UI start with PostgreSQL. Temporal is shared workflow infrastructure; the Stripe-backed payment feature is enabled separately through Spring's `payments` profile. `rabbitmq-init` idempotently declares the durable `kra.voucher.events` and `kra.payment.events` fanout exchanges before Debezium starts. One Debezium Server `3.7.1.Final` connector loads `infrastructure/debezium/application.properties`, reads both `kra.voucher_outbox` and `kra.payment_outbox` through the Liquibase-managed `kra_outbox_publication`, and routes their common `aggregate_type` to the matching exchange. Compose supplies credentials and deployment-specific names. The connector uses the Compose-network `postgres` service, `kra_cdc`, `pgoutput`, and a PostgreSQL JDBC offset store accessed through the dedicated `kra_cdc_state` role. Liquibase pre-creates the offset table and grants that role only `SELECT`, `INSERT`, `UPDATE`, and `DELETE`; the connector's `offset.storage.jdbc.table.ddl=SELECT 1` deliberately prevents it from attempting DDL with that least-privilege role. Until a fresh stack's first application start creates that table, Debezium remains running and retries its offset-store connection rather than restart-looping. Its automatic publication creation is disabled and its replication slot is retained on shutdown. PostgreSQL and RabbitMQ are pinned to patch releases.
 
