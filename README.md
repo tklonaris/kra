@@ -2,6 +2,19 @@
 
 An executable Java 25 reference architecture for building reliable distributed processing with Functional Core, Imperative Shell (FCIS), Command Query Separation (CQS), PostgreSQL correctness, and event-driven processing. Spring MVC uses virtual threads and JDBC for synchronous request handling. The design focuses on stateless request handling, transactional correctness at durable boundaries, and recovery from partial failures without treating messages or in-memory workflow state as authority. Voucher redemption and the Stripe-backed payment workflow demonstrate complementary business slices.
 
+**Alternative implementation:** [Kotlin Reference Architecture (`main`)](https://github.com/tklonaris/kra/tree/main).
+
+Both implementations are equally valid architectural alternatives. They demonstrate the same architectural principles, domain behaviour, transactional guarantees, and distributed recovery mechanisms using different JVM concurrency and database-access models.
+
+| Aspect | Kotlin (`main`) | Java (`jra`) |
+| --- | --- | --- |
+| Language | Kotlin | Java 25 |
+| Web framework | Spring WebFlux | Spring MVC |
+| Concurrency model | Coroutines with non-blocking request I/O | Virtual threads for blocking servlet requests |
+| Database connectivity | R2DBC with jOOQ | JDBC with jOOQ |
+| Connection pooling | R2DBC connection pool | HikariCP |
+| Transaction management | Spring R2DBC reactive transactions | Spring JDBC transactions |
+
 ## Start here
 
 The architecture section explains module ownership and the core/shell boundary. The feature-flow diagrams then show the two reference slices: concurrent voucher redemption and the re-entrant payment-request saga. Use [Local setup](#local-setup) to run the stack, and the design documents when you need the detailed correctness rules.
@@ -196,7 +209,7 @@ Redemption must not load a voucher, decrement it in memory, and save it: that wo
 
 Public Spring command-service methods normally define declarative `@Transactional` boundaries. A Temporal activity or message consumer that sequences durable database work around remote I/O may instead use a narrow transaction exposed by its operation-specific persistence adapter. Those transactions contain database work only; Stripe, Temporal, RabbitMQ, and other remote calls happen before or after them. `JdbcAggregateTemplate` persists mapped aggregate rows and uses `@Version` where optimistic locking is appropriate. `TransactionalJooqExecutor` obtains the same transaction-bound JDBC connection for jOOQ work, preventing accidental second connections.
 
-The Boot-managed Hikari JDBC pool has bounded connection and validation timeouts, remote `SELECT 1` validation, idle/lifetime eviction, and environment-overridable capacity settings.
+The Boot-managed Hikari JDBC pool has bounded connection and validation timeouts, JDBC driver connection validation, idle/lifetime eviction, and environment-overridable capacity settings.
 
 `dbGenerateJooq` applies the Voucher and Payment adapter migrations, regenerates their jOOQ sources, and compiles those sources. It is intentionally database-dependent and is not part of the ordinary compile/test path.
 
