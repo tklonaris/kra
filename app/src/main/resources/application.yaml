@@ -1,23 +1,21 @@
 spring:
   application:
-    name: kotlin-reference-architecture
-  r2dbc:
-    url: ${KRA_DB_R2DBC_URL}
+    name: java-reference-architecture
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${KRA_DB_JDBC_URL}
     username: ${KRA_DB_APP_USER:kra_app}
     password: ${KRA_DB_APP_PASSWORD}
-    pool:
-      enabled: true
-      initial-size: ${KRA_R2DBC_POOL_INITIAL_SIZE:5}
-      min-idle: ${KRA_R2DBC_POOL_MIN_IDLE:0}
-      max-size: ${KRA_R2DBC_POOL_MAX_SIZE:20}
-      max-acquire-time: ${KRA_R2DBC_POOL_MAX_ACQUIRE_TIME:20s}
-      acquire-retry: ${KRA_R2DBC_POOL_ACQUIRE_RETRY:2}
-      max-create-connection-time: ${KRA_R2DBC_POOL_MAX_CREATE_CONNECTION_TIME:5s}
-      max-validation-time: ${KRA_R2DBC_POOL_MAX_VALIDATION_TIME:10s}
-      max-idle-time: ${KRA_R2DBC_POOL_MAX_IDLE_TIME:3m}
-      max-life-time: ${KRA_R2DBC_POOL_MAX_LIFE_TIME:4m}
-      validation-depth: remote
-      validation-query: SELECT 1
+    hikari:
+      minimum-idle: ${KRA_JDBC_POOL_MIN_IDLE:0}
+      maximum-pool-size: ${KRA_JDBC_POOL_MAX_SIZE:20}
+      connection-timeout: ${KRA_JDBC_POOL_CONNECTION_TIMEOUT:20000}
+      validation-timeout: ${KRA_JDBC_POOL_VALIDATION_TIMEOUT:10000}
+      idle-timeout: ${KRA_JDBC_POOL_IDLE_TIMEOUT:180000}
+      max-lifetime: ${KRA_JDBC_POOL_MAX_LIFETIME:240000}
+      keepalive-time: ${KRA_JDBC_POOL_KEEPALIVE_TIME:120000}
   liquibase:
     change-log: classpath:db/changelog/app-master.yaml
     url: ${KRA_DB_JDBC_URL}

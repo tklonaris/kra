@@ -1,9 +1,9 @@
-workspace "Kotlin Reference Architecture" "C4 views for the deployed system and its logical Kotlin modules." {
+workspace "Java Reference Architecture" "C4 views for the deployed system and its logical Java modules." {
     model {
         client = person "API client" "Creates, queries, redeems, and pays for purchases through the HTTP API."
 
-        kra = softwareSystem "Kotlin Reference Architecture" "A Spring Boot reference application demonstrating a functional core, imperative shell, CQS, PostgreSQL correctness, and event-driven processing." {
-            application = container "Spring Boot application" "One deployable WebFlux application. It composes the feature shells and platform infrastructure; its logical modules are not separately deployed services." "Kotlin / Spring Boot / WebFlux" {
+        kra = softwareSystem "Java Reference Architecture" "A Spring Boot reference application demonstrating a functional core, imperative shell, CQS, PostgreSQL correctness, and event-driven processing." {
+            application = container "Spring Boot application" "One deployable Spring MVC application using Java virtual threads. It composes the feature shells and platform infrastructure; its logical modules are not separately deployed services." "Java 25 / Spring Boot / MVC" {
                 voucher = component "Voucher feature shell" "HTTP controllers, commands, query projections, and operation-specific persistence for voucher creation and redemption." "com.theok.kra.shell.voucher"
                 paymentApi = component "Payment HTTP API" "Request, cancellation, checkout, operational-retry, and Stripe webhook ingress. Controllers map HTTP only and delegate to commands or queries." "com.theok.kra.shell.payment.controller"
                 paymentCommands = component "Payment commands" "Request acceptance, request cancellation, webhook verification, and authorised retry command boundaries." "com.theok.kra.shell.payment.commands"
@@ -12,8 +12,8 @@ workspace "Kotlin Reference Architecture" "C4 views for the deployed system and 
                 paymentWorkflow = component "Payment request saga" "Re-entrant Temporal workflow activities, provider reconciliation, immutable-deadline timers, and Stripe boundary." "com.theok.kra.shell.payment.workflow"
                 paymentDelivery = component "Payment event delivery" "RabbitMQ receipt handling and Signal-With-Start dispatch. Broker messages are durable wake-ups only." "com.theok.kra.shell.payment.messaging"
                 core = component "Functional core" "Framework-free voucher/payment rules, state machines, contracts, domain models, and DTOs." "com.theok.kra.core"
-                databasePlatform = component "Database platform" "Reusable R2DBC transaction participation and jOOQ JSON support; owns no feature business rules." "com.theok.kra.platform.database"
-                webPlatform = component "Web platform" "Reusable WebFlux problem-response infrastructure; owns no feature endpoints." "com.theok.kra.platform.web"
+                databasePlatform = component "Database platform" "Reusable JDBC transaction participation and jOOQ JSON support; owns no feature business rules." "com.theok.kra.platform.database"
+                webPlatform = component "Web platform" "Reusable Spring MVC problem-response infrastructure; owns no feature endpoints." "com.theok.kra.platform.web"
             }
 
             postgres = container "PostgreSQL" "Feature-owned business tables, idempotency records, provider events, and transactional outboxes." "PostgreSQL 18" {
@@ -28,7 +28,7 @@ workspace "Kotlin Reference Architecture" "C4 views for the deployed system and 
 
         client -> application "Uses voucher and payment HTTP endpoints" "HTTPS/JSON"
         stripe -> application "Delivers signed PaymentIntent webhook events" "HTTPS/JSON"
-        application -> postgres "Reads and writes feature state, provider events, and outbox rows" "R2DBC / jOOQ"
+        application -> postgres "Reads and writes feature state, provider events, and outbox rows" "JDBC / jOOQ"
         application -> stripe "Creates, retrieves, and cancels named PaymentIntents" "HTTPS"
         application -> temporal "Starts payment workflows and sends signals" "gRPC"
         debezium -> postgres "Reads committed outbox changes through logical replication" "JDBC / pgoutput"
@@ -55,7 +55,7 @@ workspace "Kotlin Reference Architecture" "C4 views for the deployed system and 
     }
 
     views {
-        systemContext kra "SystemContext" "External systems surrounding the Kotlin Reference Architecture" {
+        systemContext kra "SystemContext" "External systems surrounding the Java Reference Architecture" {
             include *
             autoLayout lr
         }

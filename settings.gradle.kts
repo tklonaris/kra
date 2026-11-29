@@ -12,7 +12,7 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "kotlin-reference-architecture"
+rootProject.name = "java-reference-architecture"
 
 include(
     ":foundation-domain",

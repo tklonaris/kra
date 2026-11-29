@@ -1,5 +1,4 @@
 [versions]
-kotlin = "2.4.10"
 spring-boot = "4.1.2"
 jooq = "3.21.9"
 archunit = "1.4.1"
@@ -9,8 +8,6 @@ temporal = "1.40.0"
 spotless = "8.11.0"
 
 [plugins]
-kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
-kotlin-spring = { id = "org.jetbrains.kotlin.plugin.spring", version.ref = "kotlin" }
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
 jooq-codegen = { id = "org.jooq.jooq-codegen-gradle", version.ref = "jooq" }
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }

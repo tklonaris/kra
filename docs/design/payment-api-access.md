@@ -17,7 +17,7 @@ an access credential.
 
 ## Implemented design
 
-1. Configure Spring Security WebFlux as an OIDC resource server when `payments.api-access.mode` is
+1. Configure Spring Security MVC as an OIDC resource server when `payments.api-access.mode` is
    `oidc`. The issuer and subject claims form the durable owner identifier.
 2. In `trusted-demo` mode, resolve the configured single owner without a bearer token. Startup
    permits this mode only when the explicit `local` or `test` Spring profile is active.
@@ -46,12 +46,12 @@ an access credential.
 - Stripe provider intent IDs and provider event IDs remain globally unique.
 - The payment adapter owns this schema as its Liquibase baseline and generated jOOQ snapshot.
 
-## Verified behaviour
+## Verification on the Kotlin branch
 
-- OIDC HTTP integration tests use no access-mode override, confirming the production default, and
+- The original OIDC HTTP integration tests use no access-mode override, confirming the production default, and
   cover authenticated create, read, cancellation, setup retrieval, cross-owner `404` results,
   owner-scoped idempotency, and unauthenticated `401` results.
-- OIDC startup integration tests run without the test decoder, proving that the default mode fails
+- The original OIDC startup integration tests run without the test decoder, proving that the default mode fails
   without issuer configuration and starts from issuer discovery when it is supplied.
 - A trusted-demo HTTP integration test verifies that a request without a bearer token uses the
   configured single owner for create, read, setup retrieval, and cancellation.

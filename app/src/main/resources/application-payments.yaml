@@ -9,7 +9,6 @@ payments:
     secret-key: ${STRIPE_API_KEY}
     webhook-secret: ${STRIPE_WEBHOOK_SECRET}
     client-secret-encryption-key: ${PAYMENTS_CLIENT_SECRET_ENCRYPTION_KEY}
-    blocking-io-concurrency: ${PAYMENTS_STRIPE_BLOCKING_IO_CONCURRENCY:8}
 
   temporal:
     task-queue: ${TEMPORAL_PAYMENT_TASK_QUEUE:kra.payment.v1}

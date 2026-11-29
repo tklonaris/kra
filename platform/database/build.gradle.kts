@@ -1,10 +1,8 @@
 plugins {
   `java-library`
-  alias(libs.plugins.kotlin.jvm)
-  alias(libs.plugins.kotlin.spring)
 }
 
-kotlin { jvmToolchain(25) }
+java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 
 dependencies {
   api(
@@ -12,16 +10,12 @@ dependencies {
           "org.springframework.boot:spring-boot-dependencies:${libs.versions.spring.boot.get()}",
       ),
   )
-  api("org.springframework.boot:spring-boot-starter-data-r2dbc")
+  api("org.springframework.boot:spring-boot-starter-jdbc")
   api("org.jooq:jooq:${libs.versions.jooq.get()}")
-  api("com.fasterxml.jackson.module:jackson-module-kotlin")
   api("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
-  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-reactor")
 
-  testImplementation(kotlin("test"))
+  testImplementation("org.junit.jupiter:junit-jupiter")
 
-  runtimeOnly("org.postgresql:r2dbc-postgresql")
-  runtimeOnly("io.r2dbc:r2dbc-pool")
   runtimeOnly("org.postgresql:postgresql")
 }
 

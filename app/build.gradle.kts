@@ -1,17 +1,16 @@
 plugins {
-  alias(libs.plugins.kotlin.jvm)
-  alias(libs.plugins.kotlin.spring)
+  java
   alias(libs.plugins.spring.boot)
 }
 
-kotlin { jvmToolchain(25) }
+java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 
 dependencies {
   implementation(project(":voucher-adapter"))
   implementation(project(":payment-adapter"))
   implementation(project(":platform-database"))
   implementation(project(":platform-web"))
-  implementation("org.springframework.boot:spring-boot-starter")
+  implementation("org.springframework.boot:spring-boot-starter-webmvc")
   implementation("org.springframework.boot:spring-boot-starter-actuator")
   implementation("org.liquibase:liquibase-core")
   runtimeOnly("org.postgresql:postgresql")
@@ -24,6 +23,5 @@ dependencies {
   testImplementation(libs.temporal.sdk)
   testImplementation("com.rabbitmq:amqp-client")
   testImplementation("org.springframework.boot:spring-boot-starter-amqp")
-  testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-reactor")
-  testImplementation(kotlin("test"))
+  testImplementation("org.junit.jupiter:junit-jupiter")
 }

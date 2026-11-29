@@ -19,7 +19,7 @@ flowchart LR
         Persistence[persistence]
     end
 
-    Platform["platform.database<br/>R2DBC transaction + jOOQ executor"]
+    Platform["platform.database<br/>JDBC transaction + jOOQ executor"]
     Postgres[(PostgreSQL)]
 
     Controller --> Commands
@@ -51,14 +51,14 @@ erDiagram
 
 ## Persistence choices
 
-`VoucherCreationCommands` creates a valid `Voucher` and delegates the ordinary insert to `VoucherCreationPersister`, which uses Spring Data R2DBC. `VoucherRedemptionCommands` defines the transaction boundary and delegates the PostgreSQL-specific workflow to `VoucherRedemptionPersister`, which uses generated jOOQ types because redemption depends on affected-row semantics:
+`VoucherCreationCommands` creates a valid `Voucher` and delegates the ordinary insert to `VoucherCreationPersister`, which uses Spring Data JDBC. `VoucherRedemptionCommands` defines the transaction boundary and delegates the PostgreSQL-specific workflow to `VoucherRedemptionPersister`, which uses generated jOOQ types because redemption depends on affected-row semantics:
 
 1. Insert `voucher_claim` as `PENDING` with `ON CONFLICT (request_id) DO NOTHING`.
 2. For a duplicate, load and return the recorded claim, or return an idempotency conflict if its voucher differs.
 3. Decrement capacity with `UPDATE voucher SET remaining = remaining - 1 WHERE id = :id AND remaining > 0`.
 4. Finalise the claim as succeeded or rejected, then insert `VoucherRedeemed` into `voucher_outbox` only for success.
 
-Every redemption step runs in the public `@Transactional` command method through the transaction-bound R2DBC connection. An unexpected error rolls back the claim, decrement, and event together. `voucher_outbox` is append-only and has the shared Debezium envelope (`event_id`, `aggregate_id`, `aggregate_type`, event type, payload, and occurrence time). The one Debezium Server connector reads both feature-owned outbox tables through PostgreSQL logical replication and routes this table's `aggregate_type=voucher` rows to the durable `kra.voucher.events` fanout exchange. Its offsets live in PostgreSQL through a separate, least-privilege `kra_cdc_state` connection.
+Every redemption step runs in the public `@Transactional` command method through the transaction-bound JDBC connection. An unexpected error rolls back the claim, decrement, and event together. `voucher_outbox` is append-only and has the shared Debezium envelope (`event_id`, `aggregate_id`, `aggregate_type`, event type, payload, and occurrence time). The one Debezium Server connector reads both feature-owned outbox tables through PostgreSQL logical replication and routes this table's `aggregate_type=voucher` rows to the durable `kra.voucher.events` fanout exchange. Its offsets live in PostgreSQL through a separate, least-privilege `kra_cdc_state` connection.
 
 RabbitMQ consumers own their durable queues and bindings; they must bind before an event is produced. Broker-confirmed persistent delivery is at-least-once rather than exactly-once: a crash between broker acceptance and an offset commit can replay an event. The stable outbox `eventId` is the future consumer deduplication key. While Debezium is offline, its retained PostgreSQL replication slot can retain WAL, so operational monitoring must cover slot lag and WAL storage.
 

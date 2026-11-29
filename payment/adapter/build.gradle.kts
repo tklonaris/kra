@@ -4,12 +4,10 @@ import org.jooq.meta.jaxb.ForcedType
 
 plugins {
   `java-library`
-  alias(libs.plugins.kotlin.jvm)
-  alias(libs.plugins.kotlin.spring)
   alias(libs.plugins.jooq.codegen)
 }
 
-kotlin { jvmToolchain(25) }
+java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 
 @Suppress("UNCHECKED_CAST")
 val dotenv = rootProject.extensions.extraProperties["dotenv"] as Map<String, String>
@@ -26,14 +24,11 @@ val liquibaseCli = configurations.create("liquibaseCli")
 dependencies {
   api(project(":payment-domain"))
   implementation(project(":platform-database"))
-  implementation("org.springframework.boot:spring-boot-starter-webflux")
+  implementation("org.springframework.boot:spring-boot-starter-webmvc")
   implementation("org.springframework.boot:spring-boot-starter-security")
   implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
   implementation("org.springframework.boot:spring-boot-starter-validation")
   implementation("org.springframework.boot:spring-boot-starter-amqp")
-  // Spring Boot 4's WebFlux codecs use Jackson 3 for Kotlin request-body binding.
-  implementation("tools.jackson.module:jackson-module-kotlin")
-  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-reactor")
   implementation("org.jooq:jooq-jackson-extensions:${libs.versions.jooq.get()}")
   implementation(libs.stripe.java)
   implementation(libs.temporal.sdk)
@@ -47,7 +42,7 @@ dependencies {
   liquibaseCli("org.liquibase:liquibase-core")
   liquibaseCli("org.postgresql:postgresql:42.7.11")
   testImplementation(libs.temporal.testing)
-  testImplementation(kotlin("test"))
+  testImplementation("org.junit.jupiter:junit-jupiter")
 }
 
 jooq {
@@ -131,10 +126,6 @@ tasks.named("jooqCodegen") {
 }
 
 tasks.withType<JavaCompile>().configureEach {
-  mustRunAfter("jooqCodegen")
-}
-
-tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
   mustRunAfter("jooqCodegen")
 }
 

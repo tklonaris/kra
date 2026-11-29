@@ -1,6 +1,6 @@
-# Kotlin Reference Architecture
+# Java Reference Architecture
 
-An executable Kotlin reference architecture for building reliable distributed processing with Functional Core, Imperative Shell (FCIS), Command Query Separation (CQS), PostgreSQL correctness, and event-driven processing. It focuses on horizontally scalable, stateless request handling; transactional correctness at durable boundaries; and recovery from partial failures without treating messages or in-memory workflow state as authority. Voucher redemption and the Stripe-backed payment workflow demonstrate complementary business slices.
+An executable Java 25 reference architecture for building reliable distributed processing with Functional Core, Imperative Shell (FCIS), Command Query Separation (CQS), PostgreSQL correctness, and event-driven processing. Spring MVC uses virtual threads and JDBC for synchronous request handling. The design focuses on stateless request handling, transactional correctness at durable boundaries, and recovery from partial failures without treating messages or in-memory workflow state as authority. Voucher redemption and the Stripe-backed payment workflow demonstrate complementary business slices.
 
 ## Start here
 
@@ -30,11 +30,11 @@ the full verification sequence. Once started, check
 - `com.theok.kra.core.payment` contains independently testable payment rules, statuses, and DTOs.
 - `voucher-adapter` owns `com.theok.kra.shell.voucher`: its controllers, commands, queries, persistence adapters, Liquibase migrations, and generated jOOQ table model.
 - `payment-adapter` owns `com.theok.kra.shell.payment`: its HTTP and webhook commands, read projections, operation-specific persistence, Stripe integration, Temporal workflow activities, Liquibase migrations, and generated jOOQ table model.
-- `platform:database` owns reusable R2DBC transaction participation and jOOQ JSON support.
-- `platform:web` owns reusable WebFlux problem-response infrastructure.
+- `platform:database` owns reusable JDBC transaction participation and jOOQ JSON support.
+- `platform:web` owns reusable Spring MVC problem-response infrastructure.
 - `app` is the Spring Boot deployment/composition unit and scans the `shell` package.
 
-ArchUnit tests enforce that the functional core cannot depend on Spring, jOOQ, R2DBC, messaging, Temporal, or Jackson. CQS uses Spring Data R2DBC for command persistence and direct jOOQ projections for queries; both deliberately share PostgreSQL. Payment workflow state changes use short, operation-specific persistence transactions, while Stripe and Temporal calls remain outside those transactions. Successful state changes append their outbox records atomically for Debezium publication.
+The functional core does not depend on Spring, jOOQ, JDBC, messaging, Temporal, or Jackson. CQS uses Spring Data JDBC for ordinary command persistence and direct jOOQ projections for queries; both share PostgreSQL. Payment workflow state changes use short, operation-specific persistence transactions, while Stripe and Temporal calls remain outside those transactions. Successful state changes append their outbox records atomically for Debezium publication.
 
 See [Voucher redemption design](docs/design/voucher-redemption.md) for the core/shell boundary and the PostgreSQL concurrency guarantees. See [Payment workflow design](docs/design/payment-workflow.md) for its lifecycle, cancellation, webhook-recovery, and event-delivery flows. The stable system, deployment, and module boundaries are available in the [Structurizr C4 workspace](docs/architecture/structurizr/README.md).
 
@@ -119,7 +119,7 @@ flowchart LR
         Create["VoucherCreationCommands<br/>transaction boundary"]
         Redeem["VoucherRedemptionCommands<br/>transaction boundary"]
         Query["VoucherQueries"]
-        R2dbc["VoucherCreationPersister<br/>Spring Data R2DBC"]
+        Jdbc["VoucherCreationPersister<br/>Spring Data JDBC"]
         Jooq["VoucherRedemptionPersister<br/>generated jOOQ"]
     end
 
@@ -134,10 +134,10 @@ flowchart LR
     Observer["Development-only<br/>observer queue"]
 
     Client -->|POST /vouchers| Controller
-    Controller --> Create --> R2dbc --> Vouchers
+    Controller --> Create --> Jdbc --> Vouchers
     Client -->|POST /vouchers/id/redemptions| Controller
     Controller --> Redeem
-    Redeem -->|same R2DBC transaction| Jooq
+    Redeem -->|same JDBC transaction| Jooq
     Jooq --> Vouchers
     Jooq -->|same transaction on success| Outbox
     Client -->|GET /vouchers/id| Controller
@@ -153,21 +153,23 @@ Creation is an ordinary aggregate write. Redemption is deliberately different: i
 
 | Choice | Why it is used here | Result |
 | --- | --- | --- |
-| Kotlin functional core | `core` holds domain rules, outcomes, and contracts without framework dependencies. | Fast, framework-free unit tests and a clear boundary around business rules. |
+| Java functional core | `core` holds records, domain rules, outcomes, and contracts without framework dependencies. | Fast, framework-free unit tests and a clear boundary around business rules. |
 | Functional core, imperative shell | Controllers, transactions, SQL, HTTP, and messaging stay in `shell`; `app` only composes them. | Infrastructure does not leak into the domain model. |
 | Command-query separation | Commands define transactional state changes; queries use projections and never mutate. | Read paths are explicit and do not accidentally load or save aggregates. |
-| Spring Data R2DBC for ordinary writes | Creation persists a valid aggregate through `R2dbcEntityTemplate` inside a declarative transaction. | Simple writes stay simple and non-blocking. |
+| Spring Data JDBC for ordinary writes | Creation persists a valid aggregate through `JdbcAggregateTemplate` inside a declarative transaction. | Simple writes stay simple. |
 | Generated jOOQ for reads and contention-sensitive writes | Queries use generated projections; redemption uses exact PostgreSQL affected-row semantics through `TransactionalJooqExecutor`. | SQL remains typed and visible where database correctness matters most. |
 | No JPA/Hibernate or framework-owned CRUD layer | The core offers only small framework-free persistence contracts; feature adapters still own their operation-specific persistence implementations, mappings, and transaction boundaries. | Each persistence choice reflects the operation rather than an ORM unit of work or framework CRUD service. |
 | Transactional outbox + Debezium | A successful voucher redemption or payment-request state change writes its feature outbox row in the same transaction; Debezium reads PostgreSQL logical replication and publishes it after commit. | No dual-write gap between the database decision and the event, with explicit at-least-once delivery semantics. |
 | RabbitMQ fanout exchanges | Debezium publishes `VoucherRedeemed` to `kra.voucher.events` and payment workflow wake-ups to `kra.payment.events`; each consumer owns and binds its own durable queue. | Producers remain unaware of consumers, and consumers can be added independently while retaining persistent, broker-confirmed delivery. |
 | Temporal request saga | One re-entrant, request-scoped workflow reloads authoritative PostgreSQL state after a Signal-With-Start wake-up and drives Stripe calls, deadlines, and reconciliation timers. | Provider uncertainty and transient timer failures remain recoverable without a separate reconciliation worker or a new broker delivery. |
 | PostgreSQL as the concurrency authority | Constraints and conditional updates, not application locks, decide idempotency and remaining capacity. | Safe concurrent redemption across many application instances connected to one primary writer. |
-| Executable architecture checks | ArchUnit, Testcontainers, and the HTTP-to-RabbitMQ smoke test prove the boundaries and flow. | The intended architecture is verified continuously rather than relying only on documentation. |
+| Executable architecture checks | The Java test suite contains ArchUnit, Testcontainers, and HTTP-to-RabbitMQ integration tests. | Architecture and integration behavior are checked by `./gradlew test`. |
 
 ## Scalability and distributed-systems design
 
-Application instances do not depend on local memory for authoritative business state. Kotlin coroutines and non-blocking I/O support efficient concurrent request handling and horizontal scaling. PostgreSQL remains the authority for durable business state: local transactions, constraints, row locking, and guarded updates provide consistency across instances. The transactional outbox and Debezium publish committed changes without a database/message dual write; RabbitMQ then supports asynchronous, at-least-once delivery, with consumers using durable idempotency state to tolerate retries and duplicates.
+Application instances do not depend on local memory for authoritative business state. Spring MVC on Java virtual threads supports concurrent blocking request handling, subject to the configured JDBC pool capacity. PostgreSQL remains the authority for durable business state: local transactions, constraints, row locking, and guarded updates provide consistency across instances. The transactional outbox and Debezium publish committed changes without a database/message dual write; RabbitMQ then supports asynchronous, at-least-once delivery, with consumers using durable idempotency state to tolerate retries and duplicates.
+
+The servlet request executor uses virtual threads; Temporal workers and RabbitMQ listener containers manage their own threads independently. HikariCP uses the PostgreSQL driver's JDBC connection validation and retains a bounded pool with keepalive. Spring transaction timeouts are applied to jOOQ statements through `TransactionalJooqExecutor`; PostgreSQL statement and lock timeouts are otherwise governed by database or role settings. Queries may run without a write transaction, while multi-statement command operations require their declared transaction boundary.
 
 Temporal provides durable orchestration, retries, timers, and reconciliation, but workflow memory is never authoritative: each execution re-reads durable PostgreSQL state. FCIS/CQS and explicit domain boundaries keep business rules isolated from infrastructure, supporting extension and possible future service decomposition. Partial failures are handled through durable state, idempotency, and reconciliation rather than distributed atomic commits.
 
@@ -185,16 +187,16 @@ Stripe create, retrieve, and cancellation calls occur outside those transactions
 
 Voucher persistence intentionally uses two tools for two different jobs:
 
-- `VoucherCreationCommands` creates a valid domain voucher, then delegates the ordinary insert to `VoucherCreationPersister`, which uses Spring Data R2DBC.
+- `VoucherCreationCommands` creates a valid domain voucher, then delegates the ordinary insert to `VoucherCreationPersister`, which uses Spring Data JDBC.
 - `VoucherRedemptionCommands` defines the transactional write unit and delegates PostgreSQL-specific redemption SQL to `VoucherRedemptionPersister`: `INSERT ... ON CONFLICT DO NOTHING`, the conditional capacity decrement, final claim status, and conditional outbox insert.
 
-Redemption must not load a voucher, decrement it in memory, and save it: that would not preserve capacity under concurrent requests. The jOOQ sequence keeps the affected-row decision and every related write in one transaction. The two command classes do not mix persistence styles; `TransactionalJooqExecutor` ensures that, if a command needs both Spring Data and jOOQ, they share the same Spring-managed R2DBC transaction.
+Redemption must not load a voucher, decrement it in memory, and save it: that would not preserve capacity under concurrent requests. The jOOQ sequence keeps the affected-row decision and every related write in one transaction. The two command classes do not mix persistence styles; `TransactionalJooqExecutor` ensures that, if a command needs both Spring Data and jOOQ, they share the same Spring-managed JDBC transaction.
 
 ### Transaction boundary
 
-Public `open suspend` Spring command-service methods normally define declarative `@Transactional` boundaries. A Temporal activity or message consumer that sequences durable database work around remote I/O may instead use a narrow transaction exposed by its operation-specific persistence adapter. Those transactions contain database work only; Stripe, Temporal, RabbitMQ, and other remote calls happen before or after them. `R2dbcEntityTemplate` persists mapped aggregate rows and uses `@Version` where optimistic locking is appropriate. `TransactionalJooqExecutor` obtains the same transaction-bound R2DBC connection for jOOQ work, preventing accidental second connections.
+Public Spring command-service methods normally define declarative `@Transactional` boundaries. A Temporal activity or message consumer that sequences durable database work around remote I/O may instead use a narrow transaction exposed by its operation-specific persistence adapter. Those transactions contain database work only; Stripe, Temporal, RabbitMQ, and other remote calls happen before or after them. `JdbcAggregateTemplate` persists mapped aggregate rows and uses `@Version` where optimistic locking is appropriate. `TransactionalJooqExecutor` obtains the same transaction-bound JDBC connection for jOOQ work, preventing accidental second connections.
 
-The Boot-managed R2DBC pool uses bounded acquire, creation, and validation timeouts; two acquisition retries; remote `SELECT 1` validation; idle/lifetime eviction; and environment-overridable capacity settings. The R2DBC pool uses the configured idle timeout for eviction when no explicit interval is supplied.
+The Boot-managed Hikari JDBC pool has bounded connection and validation timeouts, remote `SELECT 1` validation, idle/lifetime eviction, and environment-overridable capacity settings.
 
 `dbGenerateJooq` applies the Voucher and Payment adapter migrations, regenerates their jOOQ sources, and compiles those sources. It is intentionally database-dependent and is not part of the ordinary compile/test path.
 
@@ -236,10 +238,10 @@ The Boot-managed R2DBC pool uses bounded acquire, creation, and validation timeo
    the app composes the shared CDC infrastructure after both feature schemas.
 
 4. Run `./gradlew :platform-database:dbGenerateJooq`. This compatibility entry point verifies the generated jOOQ sources owned by both feature adapters.
-5. Run `./gradlew test`. PostgreSQL integration tests use Testcontainers and skip when Docker is unavailable.
+5. Run `./gradlew test` for the Java unit, architecture, and integration suites. Docker-dependent tests skip cleanly if Docker is unavailable.
 6. Run `./gradlew :app:bootRun`, then visit `http://localhost:8080/actuator/health`. The first application start applies the Liquibase migration before Debezium can publish events. Use the feature-specific manual smoke runners below when you need their optional profile or external integration.
 
-The app uses `KRA_DB_APP_USER` / `KRA_DB_APP_PASSWORD`; Liquibase and jOOQ generation use `KRA_DB_MIGRATOR_USER` / `KRA_DB_MIGRATOR_PASSWORD`. Both use the configured R2DBC/JDBC URLs. No credentials are committed.
+The app uses `KRA_DB_APP_USER` / `KRA_DB_APP_PASSWORD`; Liquibase and jOOQ generation use `KRA_DB_MIGRATOR_USER` / `KRA_DB_MIGRATOR_PASSWORD`. Both use the configured JDBC URL. No credentials are committed.
 
 ### Payment API access modes
 
@@ -302,7 +304,7 @@ Run the complete shared-connector verification with `./gradlew :app:test --tests
 
 ## Build and verification
 
-Kotlin sources and Gradle Kotlin scripts use Spotless with `ktfmt`. Apply formatting with:
+Java sources use Spotless with Google Java Format; Gradle Kotlin scripts use `ktfmt`. Apply formatting with:
 
 ```powershell
 ./gradlew spotlessApply
@@ -316,11 +318,13 @@ Run the normal verification suite with:
 .\gradlew.bat test
 ```
 
-GitHub Actions runs the same test suite for every push and pull request. The manual smoke tests are separate opt-in Gradle tasks: `manualVoucherSmoke` needs Docker and a configured `.env`; `manualPaymentSmoke` additionally needs a Stripe test-mode `STRIPE_API_KEY` and the Stripe CLI on `PATH`.
+GitHub Actions checks Docker availability before running the Gradle test task for every push and pull request. The Java unit, architecture, and integration tests are part of that task. The manual smoke tests are separate opt-in Gradle tasks: `manualVoucherSmoke` needs Docker and a configured `.env`; `manualPaymentSmoke` additionally needs a Stripe test-mode `STRIPE_API_KEY` and the Stripe CLI on `PATH`.
 
 Application integration tests are organised by scenario and share lifecycle, infrastructure, JSON-payload, and database helpers under `com.theok.kra.app.testsupport`. Reusable fixtures are named for the infrastructure they provide, not for a particular feature. Testcontainers tests wait for the service state that their application needs, not merely for an open port.
 
 ## Manual voucher smoke test
+
+On Windows, use `./gradlew.bat manualVoucherSmoke` or `./gradlew.bat manualVoucherHttpSmoke` from PowerShell. The full task launches `gradlew.bat` through `cmd.exe`; the HTTP-only task targets an already running application.
 
 Run the complete smoke test with:
 
@@ -342,6 +346,8 @@ requeue option when previewing a message if you do not want to consume it.
 
 ## Manual Stripe test-mode check
 
+On Windows, use `./gradlew.bat manualPaymentSmoke` or `./gradlew.bat manualPaymentHttpSmoke` from PowerShell. The full task launches `gradlew.bat` through `cmd.exe`; the HTTP-only task targets an already running payment application and Stripe CLI listener.
+
 The payment feature is test-mode-only. Set `STRIPE_API_KEY` in the untracked `.env` file to a Stripe
 test-mode secret key and install the [Stripe CLI](https://docs.stripe.com/stripe-cli). Then the complete
 live test is one command:
@@ -362,4 +368,4 @@ authorization credentials.
 
 ## Ownership and licence
 
-Kotlin Reference Architecture is proprietary software developed for private engineering, learning, and demonstration purposes. **All rights reserved.** Access to this repository does not grant permission to copy, redistribute, modify, or reuse the source. See [LICENSE](LICENSE) for the governing notice.
+Java Reference Architecture is proprietary software developed for private engineering, learning, and demonstration purposes. **All rights reserved.** Access to this repository does not grant permission to copy, redistribute, modify, or reuse the source. See [LICENSE](LICENSE) for the governing notice.

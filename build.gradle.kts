@@ -8,8 +8,6 @@ import java.util.Base64
 import java.util.concurrent.TimeUnit
 
 plugins {
-  alias(libs.plugins.kotlin.jvm) apply false
-  alias(libs.plugins.kotlin.spring) apply false
   alias(libs.plugins.spring.boot) apply false
   alias(libs.plugins.jooq.codegen) apply false
   alias(libs.plugins.spotless)
@@ -388,10 +386,10 @@ tasks.register<Exec>("structurizr") {
 structurizrStop.configure { mustRunAfter(structurizrValidate) }
 
 spotless {
-  kotlin {
-    target("**/*.kt")
+  java {
+    target("**/*.java")
     targetExclude("**/build/**", ".gradle/**", "**/src/generated/**")
-    ktfmt()
+    googleJavaFormat("1.31.0")
   }
   kotlinGradle {
     target("*.gradle.kts", "**/*.gradle.kts")
@@ -406,9 +404,25 @@ tasks.named("spotlessKotlinGradle") {
   mustRunAfter(":payment-adapter:jooqCodegen", ":voucher-adapter:jooqCodegen")
 }
 
+val springBootVersion = libs.versions.spring.boot.get()
+
 subprojects {
   group = rootProject.group
   version = rootProject.version
+
+  pluginManager.withPlugin("java") {
+    dependencies {
+      add(
+          "testImplementation",
+          platform("org.springframework.boot:spring-boot-dependencies:$springBootVersion"),
+      )
+      add("testRuntimeOnly", "org.junit.platform:junit-platform-launcher")
+    }
+  }
+
+  tasks.withType<JavaCompile>().configureEach {
+    options.compilerArgs.add("-parameters")
+  }
 
   tasks.withType<JavaExec>().configureEach {
     environment(dotenv.filterKeys { System.getenv(it) == null })

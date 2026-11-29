@@ -1,10 +1,10 @@
 plugins {
-  alias(libs.plugins.kotlin.jvm)
+  `java-library`
 }
 
-kotlin { jvmToolchain(25) }
+java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 
 dependencies {
   api(project(":foundation-domain"))
-  testImplementation(kotlin("test"))
+  testImplementation("org.junit.jupiter:junit-jupiter")
 }

@@ -17,5 +17,22 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: gradle
+      - name: Require Docker for integration tests
+        run: docker info
       - name: Run tests
         run: bash gradlew test
+      - name: Verify Docker integration tests executed
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          reports = list(Path('app/build/test-results/test').glob('TEST-*IntegrationTest.xml'))
+          assert reports, 'No application integration test reports were produced'
+          for report in reports:
+              suite = ElementTree.parse(report).getroot()
+              tests = int(suite.attrib['tests'])
+              skipped = int(suite.attrib.get('skipped', 0))
+              assert tests > 0 and skipped == 0, f'{report.name}: {tests} tests, {skipped} skipped'
+          print(f'Executed {len(reports)} application integration test classes without skips')
+          PY

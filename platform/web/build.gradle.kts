@@ -1,10 +1,8 @@
 plugins {
   `java-library`
-  alias(libs.plugins.kotlin.jvm)
-  alias(libs.plugins.kotlin.spring)
 }
 
-kotlin { jvmToolchain(25) }
+java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 
 dependencies {
   api(
@@ -12,7 +10,9 @@ dependencies {
           "org.springframework.boot:spring-boot-dependencies:${libs.versions.spring.boot.get()}",
       ),
   )
-  api("org.springframework.boot:spring-boot-starter-webflux")
+  api("org.springframework.boot:spring-boot-starter-webmvc")
+  implementation("org.springframework.boot:spring-boot-starter-security")
+  implementation("jakarta.validation:jakarta.validation-api")
 
-  testImplementation(kotlin("test"))
+  testImplementation("org.junit.jupiter:junit-jupiter")
 }
