@@ -13,6 +13,7 @@ dependencies {
   api("org.springframework.boot:spring-boot-starter-jdbc")
   api("org.jooq:jooq:${libs.versions.jooq.get()}")
   api("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
+  compileOnly("jakarta.xml.bind:jakarta.xml.bind-api")
 
   testImplementation("org.junit.jupiter:junit-jupiter")
 
