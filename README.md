@@ -2,6 +2,19 @@
 
 An executable Kotlin reference architecture for building reliable distributed processing with Functional Core, Imperative Shell (FCIS), Command Query Separation (CQS), PostgreSQL correctness, and event-driven processing. It focuses on horizontally scalable, stateless request handling; transactional correctness at durable boundaries; and recovery from partial failures without treating messages or in-memory workflow state as authority. Voucher redemption and the Stripe-backed payment workflow demonstrate complementary business slices.
 
+**Alternative implementation:** [Java 25 Reference Architecture (`jra`)](https://github.com/tklonaris/kra/tree/jra).
+
+Both implementations are equally valid architectural alternatives. They demonstrate the same architectural principles, domain behaviour, transactional guarantees, and distributed recovery mechanisms using different JVM concurrency and database-access models.
+
+| Aspect | Kotlin (`main`) | Java (`jra`) |
+| --- | --- | --- |
+| Language | Kotlin | Java 25 |
+| Web framework | Spring WebFlux | Spring MVC |
+| Concurrency model | Coroutines with non-blocking request I/O | Virtual threads for blocking servlet requests |
+| Database connectivity | R2DBC with jOOQ | JDBC with jOOQ |
+| Connection pooling | R2DBC connection pool | HikariCP |
+| Transaction management | Spring R2DBC reactive transactions | Spring JDBC transactions |
+
 ## Start here
 
 The architecture section explains module ownership and the core/shell boundary. The feature-flow diagrams then show the two reference slices: concurrent voucher redemption and the re-entrant payment-request saga. Use [Local setup](#local-setup) to run the stack, and the design documents when you need the detailed correctness rules.
