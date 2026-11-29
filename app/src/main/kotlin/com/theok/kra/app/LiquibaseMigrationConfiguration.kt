@@ -8,22 +8,18 @@ import liquibase.database.DatabaseFactory
 import liquibase.database.jvm.JdbcConnection
 import liquibase.resource.ClassLoaderResourceAccessor
 import org.springframework.beans.factory.InitializingBean
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.env.Environment
 
 /** Applies application-owned schema changes before the HTTP server and feature workers start. */
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnProperty(
-    prefix = "spring.liquibase",
-    name = ["enabled"],
-    havingValue = "true",
-    matchIfMissing = true,
-)
 class LiquibaseMigrationConfiguration {
   @Bean
   fun applicationSchemaMigrator(environment: Environment): InitializingBean = InitializingBean {
+    if (!environment.getProperty("spring.liquibase.enabled", Boolean::class.java, true)) {
+      return@InitializingBean
+    }
     DriverManager.getConnection(
             environment.getRequiredProperty("spring.liquibase.url"),
             environment.getRequiredProperty("spring.liquibase.user"),

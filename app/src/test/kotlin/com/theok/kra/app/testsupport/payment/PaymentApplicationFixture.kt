@@ -29,6 +29,7 @@ internal class PaymentApplicationFixture(
     private val trustedDemoOwnerOverride: PaymentOwnerId? = PaymentOwnerId("test-payment-owner"),
     private val includePaymentApiAccessTestJwtDecoder: Boolean = true,
     private val additionalApplicationArguments: List<String> = emptyList(),
+    private val additionalApplicationSource: Class<*>? = null,
 ) : AutoCloseable {
   val paymentOwner = trustedDemoOwnerOverride ?: PaymentOwnerId("local-demo-owner")
   val postgres = PostgreSQLContainer("postgres:18.6")
@@ -82,6 +83,7 @@ internal class PaymentApplicationFixture(
     if (includePaymentApiAccessTestJwtDecoder) {
       application.sources(PaymentApiAccessTestConfiguration::class.java)
     }
+    additionalApplicationSource?.let { application.sources(it) }
     context =
         application
             .profiles("payments", "test")

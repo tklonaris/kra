@@ -12,6 +12,12 @@ import kotlin.test.assertTrue
 
 class PaymentTest {
   @Test
+  fun `payment setup string does not expose client secret`() {
+    val setup = PaymentRequestSetup(PaymentRequestSetupStatus.AVAILABLE, "client-secret-value")
+    assertFalse(setup.toString().contains("client-secret-value"))
+  }
+
+  @Test
   fun `only AUD positive payment is valid`() {
     assertFailsWith<IllegalArgumentException> { PaymentSpec(UUID.randomUUID(), 0, "AUD") }
     assertFailsWith<IllegalArgumentException> { PaymentSpec(UUID.randomUUID(), 100, "USD") }

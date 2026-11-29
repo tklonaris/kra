@@ -30,20 +30,21 @@ class PaymentCommands(
   )
 
   @Transactional
-  suspend fun submitRequest(spec: SubmitRequestSpec): SubmitPaymentRequestResult =
-      try {
-        SubmitPaymentRequestResult.Accepted(
-            requestPersister.accept(
-                spec.requestId,
-                spec.ownerId,
-                PaymentSpec(spec.purchaseReference, spec.amountMinor, spec.currency),
-            ),
-        )
-      } catch (_: PaymentRequestPersistenceConflict) {
-        SubmitPaymentRequestResult.Conflict
-      } catch (invalidSpec: IllegalArgumentException) {
-        SubmitPaymentRequestResult.Invalid(requireNotNull(invalidSpec.message))
-      }
+  suspend fun submitRequest(spec: SubmitRequestSpec): SubmitPaymentRequestResult {
+    val paymentSpec =
+        try {
+          PaymentSpec(spec.purchaseReference, spec.amountMinor, spec.currency)
+        } catch (invalidSpec: IllegalArgumentException) {
+          return SubmitPaymentRequestResult.Invalid(requireNotNull(invalidSpec.message))
+        }
+    return try {
+      SubmitPaymentRequestResult.Accepted(
+          requestPersister.accept(spec.requestId, spec.ownerId, paymentSpec),
+      )
+    } catch (_: PaymentRequestPersistenceConflict) {
+      SubmitPaymentRequestResult.Conflict
+    }
+  }
 
   @Transactional
   suspend fun cancel(ownerId: PaymentOwnerId, paymentRequestId: UUID): CancelPaymentResult =

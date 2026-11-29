@@ -27,6 +27,9 @@ data class PaymentStripeProperties(
         }
       }
 
+  override fun toString(): String =
+      "PaymentStripeProperties(secretKey=<redacted>, webhookSecret=<redacted>, clientSecretEncryptionKey=<redacted>, blockingIoConcurrency=$blockingIoConcurrency)"
+
   private companion object {
     const val DEFAULT_BLOCKING_IO_CONCURRENCY = 8
   }

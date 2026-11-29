@@ -160,7 +160,9 @@ data class CreatePaymentRequest(
 
 data class PaymentRequestSetupResponse(
     val clientSecret: String,
-)
+) {
+  override fun toString(): String = "PaymentRequestSetupResponse(clientSecret=<redacted>)"
+}
 
 data class PaymentRetryRequest(
     @field:jakarta.validation.constraints.Size(max = 512) val reason: String,

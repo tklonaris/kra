@@ -9,7 +9,10 @@ data class EncryptedClientSecret(
     val nonce: ByteArray,
     val ciphertext: ByteArray,
     val tag: ByteArray,
-)
+) {
+  override fun toString(): String =
+      "EncryptedClientSecret(nonce=<redacted>, ciphertext=<redacted>, tag=<redacted>)"
+}
 
 /** AES-256-GCM envelope. The payment ID makes ciphertext non-transferable between rows. */
 class ClientSecretCipher(private val key: ByteArray) {

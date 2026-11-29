@@ -51,4 +51,6 @@ data class PaymentRequestSetup(
       "Only an available payment setup may contain a client secret"
     }
   }
+
+  override fun toString(): String = "PaymentRequestSetup(status=$status, clientSecret=<redacted>)"
 }

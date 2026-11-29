@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.context.annotation.DependsOn
 import org.springframework.context.annotation.Profile
 
 @Configuration(proxyBeanMethods = false)
@@ -45,6 +46,7 @@ class PaymentTemporalConfiguration {
   }
 
   @Bean(initMethod = "start", destroyMethod = "shutdown")
+  @DependsOn("applicationSchemaMigrator")
   fun paymentWorkerFactory(
       client: WorkflowClient,
       properties: PaymentTemporalProperties,
